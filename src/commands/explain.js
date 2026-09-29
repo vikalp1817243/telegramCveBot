@@ -6,6 +6,10 @@ module.exports = (bot) => {
     const explainCVE = async (chatId, cveId) => {
         try {
             const cve = await getCVEById(cveId);
+            if (!cve) {
+                await bot.sendMessage(chatId, `Could not find information for ${cveId}.`);
+                return;
+            }
             await bot.sendChatAction(chatId, "typing");
             const prompt = `
                 You are a cybersecurity educator explaining vulnerabilities to a junior cybersecurity student.
@@ -24,12 +28,14 @@ module.exports = (bot) => {
                 7. Keep the explanation suitable for someone learning web application security and vulnerability analysis.
 
                 CVE ID:
-                ${cve.id}
+                ${cve.id ?? "Not specified in the CVE data."}
 
                 NVD DESCRIPTION:
-                ${cve.description}
+                ${cve.description ?? "Not specified in the CVE data."}
 
-                Explain the CVE using exactly these sections:
+                CVSS SCORE:
+                ${cve.score ?? "Not yet scored."}
+                Explain the CVE using exactly these sections by using only the supplied CVE data. Do not invent missing information.:
 
                 1. What is the vulnerability?
                 Briefly identify the vulnerability type and explain it in simple terms.
@@ -88,16 +94,102 @@ module.exports = (bot) => {
             );
         }
     };
+    const generateMitigation = async (chatId, cveId) => {
+        try {
+            const cve = await getCVEById(cveId);
+            await bot.sendChatAction(chatId, "typing");
+            if (!cve) {
+                await bot.sendMessage(chatId, `Could not find information for ${cveId}.`);
+                return;
+            }
+            const prompt = `
+                You are a cybersecurity educator explaining vulnerabilities to a junior cybersecurity student.
 
+                Provide mitigation guidance for the following CVE.
+
+                IMPORTANT RULES:
+
+                1. Treat the NVD description provided below as the primary source of truth.
+                2. Do not invent affected parameters, endpoints, filenames, functions, versions, attack vectors, exploit details, or remediation steps.
+                3. If a detail is not present in the supplied CVE information, say:
+                "Not specified in the CVE data."
+                4. You may provide general cybersecurity background when useful, but clearly distinguish it from facts specific to this CVE.
+                5. Do not provide a working exploit, weaponized payload, or instructions for attacking a real target.
+                6. Do not claim that a vulnerability exists in a specific component unless that information is supported by the supplied CVE data.
+                7. Keep the explanation suitable for someone learning web application security and vulnerability analysis.
+
+                CVE ID:
+                ${cve.id ?? "Not specified in the CVE data."}
+
+                NVD DESCRIPTION:
+                ${cve.description ?? "Not specified in the CVE data."}
+
+                CVSS SCORE:
+                ${cve.score ?? "Not yet scored."}
+                Use only the supplied CVE data. Do not invent missing information.
+
+
+                Provide mitigation guidance using exactly these sections:
+
+                1. How can defenders mitigate it?
+                Prioritize the remediation or fixed version stated in the CVE information.
+                Do not invent a patch or fixed version.
+                You may mention general defensive practices separately when appropriate.
+
+                2. Key takeaway for a junior pentester
+                Give one or two practical lessons about what to look for when assessing similar vulnerabilities.
+                Do not provide a working exploit.
+
+                FORMATTING:
+
+                Return the response as Telegram-compatible HTML.
+
+                Use only these HTML tags:
+                <b>
+                <i>
+                <code>
+                <pre>
+
+                Do not use Markdown formatting.
+
+                Do not use Markdown headings.
+                Do  not use asterisks for bold text.
+                Do not use triple backticks.
+                Do not use HTML tags such as h1, h2, h3, ul, li, table, or div.
+
+                Use blank lines between sections.
+
+                Keep the response concise enough to read comfortably in Telegram.
+            `;
+            const mitigation = await generateExplanation(prompt);
+            await bot.sendMessage(chatId, mitigation, {
+                parse_mode: "HTML",
+            });
+        } catch (error) {
+            console.error("Mitigation error:", error.message);
+            await bot.sendMessage(
+                chatId,
+                "I couldn't generate the mitigation guidance right now. Please try again in a moment."
+            );
+        }
+    };
     bot.on("callback_query", async (query) => {
-        await bot.answerCallbackQuery(query.id, {
-            text: "Generating explanation...",
-        });
         const chatId = query.message.chat.id;
         const data = query.data;
         const [action, cveId] = data.split(":");
+
+        await bot.answerCallbackQuery(query.id, {
+            text: action === "explain"
+            ? "Generating explanation..."
+            : action === "mitigation"
+            ? "Generating mitigation..."
+            : "Processing..."
+        });
         if (action === "explain") {
             await explainCVE(chatId, cveId);
+        }
+        else if (action === "mitigation") {
+            await generateMitigation(chatId, cveId);
         }
     });
 

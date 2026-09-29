@@ -62,9 +62,18 @@ async function getCVEById(id){
         }
     }
   );
-  const v=response.data.vulnerabilities[0]; 
+  if(!response.ok){
+      return null;
+  }
+  const v=response.data.vulnerabilities[0];
+  if (!v) {
+    return null;
+  }
+  const cvss = getCVSS(v.cve);
   return {
-    id: v.cve.id, 
+    id: v.cve.id,
+    score: cvss.score,
+    severity: cvss.severity,
     description:
       v.cve.descriptions.find((d) => d.lang === "en")?.value ||
       "No description",

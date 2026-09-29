@@ -31,10 +31,10 @@ module.exports=(bot)=>{
                                 text: "📖 Explain",
                                 callback_data: `explain:${cve.id}`
                             },
-                            // {
-                            //     text: "🛡 Mitigation",
-                            //     callback_data: `mitigation:${cve.id}`
-                            // }
+                            {
+                                text: "🛡 Mitigation",
+                                callback_data: `mitigation:${cve.id}`
+                            }
                         ],
                         [
                             {
