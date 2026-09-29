@@ -1,6 +1,6 @@
 
 const { getlatestCVEs } = require("../services/nvd");
-const { escapeHTML } = require("../utils/format");
+const { escapeHTML, getSeverityIcon } = require("../utils/format");
 
 module.exports=(bot)=>{
     bot.onText(/\/today/, async (msg) => {
@@ -8,14 +8,19 @@ module.exports=(bot)=>{
     try {
         await bot.sendChatAction(chatId, "typing");
         const cves = await getlatestCVEs();
-        for(const cve of cves){
+        for (const cve of cves) {
+            const severity = cve.severity ?? "Not available";
+            const score = cve.score ?? "Not yet scored";
+
+            const icon = getSeverityIcon(severity);
+
             const text = `
-                <b>${escapeHTML(cve.id)}</b>
+                <b>${icon} ${escapeHTML(cve.id)}</b>
 
-                Severity: ${escapeHTML(String(cve.severity))}
-                CVSS: ${escapeHTML(String(cve.score))}
+                <b>Severity:</b> ${escapeHTML(String(severity))}
+                <b>CVSS:</b> ${escapeHTML(String(score))}
 
-                ${escapeHTML(cve.description.substring(0, 120))}
+                ${escapeHTML(cve.description.substring(0, 200))}...
             `;
             await bot.sendMessage(chatId, text, {
                 parse_mode:"HTML",
