@@ -8,38 +8,78 @@ module.exports = (bot) => {
             const cve = await getCVEById(cveId);
             await bot.sendChatAction(chatId, "typing");
             const prompt = `
-                You are a cybersecurity educator.
+                You are a cybersecurity educator explaining vulnerabilities to a junior cybersecurity student.
 
-                Explain the following CVE to a junior cybersecurity student.
+                Explain the following CVE clearly, concisely, and technically accurately.
 
-                IMPORTANT:
-                - Use the NVD description as the source of truth.
-                - Do not invent affected parameters, endpoints, exploit details,
-                versions, attack vectors, or remediation steps that are not
-                supported by the supplied information.
-                - If something is unknown, explicitly say "Not specified in the CVE data".
-                - Clearly distinguish facts from general cybersecurity background.
-                - Do not provide a working exploit or weaponized payload.
+                IMPORTANT RULES:
+
+                1. Treat the NVD description provided below as the primary source of truth.
+                2. Do not invent affected parameters, endpoints, filenames, functions, versions, attack vectors, exploit details, or remediation steps.
+                3. If a detail is not present in the supplied CVE information, say:
+                "Not specified in the CVE data."
+                4. You may provide general cybersecurity background when useful, but clearly distinguish it from facts specific to this CVE.
+                5. Do not provide a working exploit, weaponized payload, or instructions for attacking a real target.
+                6. Do not claim that a vulnerability exists in a specific component unless that information is supported by the supplied CVE data.
+                7. Keep the explanation suitable for someone learning web application security and vulnerability analysis.
 
                 CVE ID:
                 ${cve.id}
 
-                NVD Description:
+                NVD DESCRIPTION:
                 ${cve.description}
 
-                Structure the response as:
+                Explain the CVE using exactly these sections:
 
                 1. What is the vulnerability?
-                2. How does it work?
-                3. What could an attacker achieve?
-                4. Who/what is affected?
-                5. How can defenders mitigate it?
-                6. Key takeaway for a junior pentester
+                Briefly identify the vulnerability type and explain it in simple terms.
 
-                Keep it concise and technically accurate.
+                2. How does it work?
+                Explain the vulnerability mechanism using only information supported by the CVE description.
+                If the exact technical mechanism is unknown, say so.
+
+                3. What could an attacker achieve?
+                Explain the potential impact described or implied by the CVE.
+                Do not exaggerate the impact.
+
+                4. Who or what is affected?
+                Identify the affected product, component, software, or versions if specified.
+                If not specified, say so.
+
+                5. How can defenders mitigate it?
+                Prioritize the remediation or fixed version stated in the CVE information.
+                Do not invent a patch or fixed version.
+                You may mention general defensive practices separately when appropriate.
+
+                6. Key takeaway for a junior pentester
+                Give one or two practical lessons about what to look for when assessing similar vulnerabilities.
+                Do not provide a working exploit.
+
+                FORMATTING:
+
+                Return the response as Telegram-compatible HTML.
+
+                Use only these HTML tags:
+                <b>
+                <i>
+                <code>
+                <pre>
+
+                Do not use Markdown formatting.
+
+                Do not use Markdown headings.
+                Do not use asterisks for bold text.
+                Do not use triple backticks.
+                Do not use HTML tags such as h1, h2, h3, ul, li, table, or div.
+
+                Use blank lines between sections.
+
+                Keep the response concise enough to read comfortably in Telegram.
             `;
             const explanation = await generateExplanation(prompt);
-            await bot.sendMessage(chatId, explanation);
+            await bot.sendMessage(chatId, explanation, {
+                parse_mode: "HTML",
+            });
         } catch (error) {
             console.error("Explanation error:", error.message);
             await bot.sendMessage(
