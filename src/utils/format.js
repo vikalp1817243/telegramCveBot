@@ -17,6 +17,22 @@ function escapeHTML(text) {
         .replace(/>/g, "&gt;");
 }
 
+function getSeverityIcon(severity) {
+    switch (severity?.toUpperCase()) {
+        case "CRITICAL":
+            return "🔴";
+        case "HIGH":
+            return "🟠";
+        case "MEDIUM":
+            return "🟡";
+        case "LOW":
+            return "🟢";
+        default:
+            return "⚪";
+    }
+}
+
 module.exports = {
-    escapeHTML
+    escapeHTML,
+    getSeverityIcon
 };
