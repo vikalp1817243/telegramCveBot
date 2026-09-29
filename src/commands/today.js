@@ -1,0 +1,45 @@
+const { parse } = require("dotenv");
+const { getlatestCVEs } = require("../services/nvd");
+const { formatCVEList } = require("../utils/format");
+
+module.exports=(bot)=>{
+    bot.onText(/\/today/, async (msg) => {
+    const chatId = msg.chat.id;
+    try {
+        await bot.sendChatAction(chatId, "typing");
+        const cves = await getlatestCVEs();
+        for(const cve of cves){
+            const text=`<b>${cve.id}</b>
+            Severity: ${cve.severity}
+            CVSS: ${cve.score}
+            `;
+            await bot.sendMessage(chatId, formatCVEList(cves), {
+                parse_mode:"HTML",
+                reply_markup:{
+                    inline_keyboard:[
+                        [
+                            {
+                                text: "📖 Explain",
+                                callback_data: `explain:${cve.id}`
+                            },
+                            {
+                                text: "🛡 Mitigation",
+                                callback_data: `mitigation:${cve.id}`
+                            }
+                        ],
+                        [
+                            {
+                                text: "🔗 NVD",
+                                url: `https://nvd.nist.gov/vuln/detail/${cve.id}`
+                            }
+                        ]
+                    ]
+                }
+            });
+        }
+    } catch (err) {
+        console.error("CVE request error:", err.message);
+        await bot.sendMessage(chatId, "Couldn't fetch CVEs right now.");
+    }
+    });
+};
