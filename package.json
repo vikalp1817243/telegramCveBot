@@ -4,7 +4,7 @@
   "description": "A daily CVE teaching bot which sends a cve summary and details on telegram",
   "main": "src/bot.js",
   "scripts": {
-    "start": "node src/bot.js"
+    "start": "npx nodemon bot.js start"
   },
   "author": "Vikalp Pratap Yadav",
   "license": "ISC",
