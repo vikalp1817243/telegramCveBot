@@ -1,6 +1,6 @@
-const { parse } = require("dotenv");
+
 const { getlatestCVEs } = require("../services/nvd");
-const { formatCVEList } = require("../utils/format");
+const { escapeHTML } = require("../utils/format");
 
 module.exports=(bot)=>{
     bot.onText(/\/today/, async (msg) => {
@@ -9,11 +9,15 @@ module.exports=(bot)=>{
         await bot.sendChatAction(chatId, "typing");
         const cves = await getlatestCVEs();
         for(const cve of cves){
-            const text=`<b>${cve.id}</b>
-            Severity: ${cve.severity}
-            CVSS: ${cve.score}
+            const text = `
+                <b>${escapeHTML(cve.id)}</b>
+
+                Severity: ${escapeHTML(String(cve.severity))}
+                CVSS: ${escapeHTML(String(cve.score))}
+
+                ${escapeHTML(cve.description.substring(0, 120))}
             `;
-            await bot.sendMessage(chatId, formatCVEList(cves), {
+            await bot.sendMessage(chatId, text, {
                 parse_mode:"HTML",
                 reply_markup:{
                     inline_keyboard:[
@@ -22,10 +26,10 @@ module.exports=(bot)=>{
                                 text: "📖 Explain",
                                 callback_data: `explain:${cve.id}`
                             },
-                            {
-                                text: "🛡 Mitigation",
-                                callback_data: `mitigation:${cve.id}`
-                            }
+                            // {
+                            //     text: "🛡 Mitigation",
+                            //     callback_data: `mitigation:${cve.id}`
+                            // }
                         ],
                         [
                             {
