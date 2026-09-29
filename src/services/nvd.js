@@ -10,7 +10,7 @@ function getCVSS(cve) {
     metrics?.cvssMetricV30?.[0] ||
     metrics?.cvssMetricV2?.[0];
 
-  return {
+  return{
     score: metric?.cvssData?.baseScore ?? "N/A",
     severity:
       metric?.cvssData?.baseSeverity ??
