@@ -174,6 +174,9 @@ module.exports = (bot) => {
         }
     };
     bot.on("callback_query", async (query) => {
+        if (!query.data || !query.message) {
+            return;
+        }
         const chatId = query.message.chat.id;
         const data = query.data;
         const [action, cveId] = data.split(":");
@@ -193,9 +196,21 @@ module.exports = (bot) => {
         }
     });
 
-	bot.onText(/\/explain(.+)/, async (msg,match) => {
-        const chatId=msg.chat.id;
-        const cveId=match[1].trim();
+    bot.onText(/^\/explain(?:\s+(.+))?$/i, async (msg, match) => {
+        const chatId = msg.chat.id;
+        const rawInput = match[1]?.trim();
+        if (!rawInput) {
+            await bot.sendMessage(chatId, "Usage: /explain CVE-YYYY-NNNN");
+            return;
+        }
+        const cveId = rawInput.toUpperCase();
+        if (!/^CVE-\d{4}-\d{4,}$/.test(cveId)) {
+            await bot.sendMessage(
+                chatId,
+                "Invalid CVE format. Please use: /explain CVE-YYYY-NNNN (e.g. /explain CVE-2024-1234)"
+            );
+            return;
+        }
         await explainCVE(chatId, cveId);
     });
 };
