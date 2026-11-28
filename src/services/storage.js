@@ -1,0 +1,81 @@
+const fs = require("fs");
+const path = require("path");
+
+const DATA_DIR = path.join(__dirname, "../../data");
+const STORE_PATH = path.join(DATA_DIR, "store.json");
+const MAX_SENT_HISTORY = 200;
+
+function readStore() {
+  try {
+    if (!fs.existsSync(STORE_PATH)) {
+      return { subscribers: [], sentCveIds: [] };
+    }
+    const raw = fs.readFileSync(STORE_PATH, "utf8");
+    const parsed = JSON.parse(raw);
+    return {
+      subscribers: Array.isArray(parsed.subscribers) ? parsed.subscribers : [],
+      sentCveIds: Array.isArray(parsed.sentCveIds) ? parsed.sentCveIds : [],
+    };
+  } catch (err) {
+    console.error("Failed to read store:", err.message);
+    return { subscribers: [], sentCveIds: [] };
+  }
+}
+
+function writeStore(store) {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), "utf8");
+}
+
+function getSubscribers() {
+  return readStore().subscribers;
+}
+
+/**
+ * Adds a chatId to subscribers. Returns true if newly added, false if already subscribed.
+ */
+function addSubscriber(chatId) {
+  const store = readStore();
+  if (store.subscribers.includes(chatId)) {
+    return false;
+  }
+  store.subscribers.push(chatId);
+  writeStore(store);
+  return true;
+}
+
+/**
+ * Removes a chatId from subscribers. Returns true if removed, false if not found.
+ */
+function removeSubscriber(chatId) {
+  const store = readStore();
+  const next = store.subscribers.filter((id) => id !== chatId);
+  if (next.length === store.subscribers.length) {
+    return false;
+  }
+  store.subscribers = next;
+  writeStore(store);
+  return true;
+}
+
+function getSentCveIds() {
+  return new Set(readStore().sentCveIds);
+}
+
+function markCvesSent(cveIds) {
+  if (!cveIds || cveIds.length === 0) return;
+  const store = readStore();
+  const merged = [...new Set([...store.sentCveIds, ...cveIds])];
+  store.sentCveIds = merged.slice(-MAX_SENT_HISTORY);
+  writeStore(store);
+}
+
+module.exports = {
+  getSubscribers,
+  addSubscriber,
+  removeSubscriber,
+  getSentCveIds,
+  markCvesSent,
+};
