@@ -19,53 +19,72 @@ function getCVSS(cve) {
   };
 }
 
-async function getlatestCVEs() {
+function mapCVEItem(v) {
+  const { score, severity } = getCVSS(v.cve);
+  return {
+    id: v.cve.id,
+    score,
+    severity,
+    description:
+      v.cve.descriptions?.find((d) => d.lang === "en")?.value ||
+      "No description",
+  };
+}
+
+async function fetchCVEs(params) {
   const response = await axios.get(
     "https://services.nvd.nist.gov/rest/json/cves/2.0",
     {
-        timeout:10000,
-        headers:{
-            apiKey:process.env.NVD_API_KEY
-        },
-        params:{
-            resultsPerPage: 5,
-            pubStartDate: dayjs().startOf("day").toISOString(),
-            pubEndDate: dayjs().toISOString(),
-        }
+      timeout: 10000,
+      headers: {
+        apiKey: process.env.NVD_API_KEY,
+      },
+      params,
     }
   );
-  
-  return response.data.vulnerabilities.map((v) => {
-    const {score, severity}=getCVSS(v.cve);
-    return{
-        id: v.cve.id, 
-        score, 
-        severity,
-        description:
-        v.cve.descriptions.find((d) => d.lang === "en")?.value ||
-        "No description"
-    }
-    
+  const vulnerabilities = response.data?.vulnerabilities || [];
+  return vulnerabilities.map(mapCVEItem);
+}
+
+async function getlatestCVEs() {
+  return fetchCVEs({
+    resultsPerPage: 5,
+    pubStartDate: dayjs().startOf("day").toISOString(),
+    pubEndDate: dayjs().toISOString(),
   });
 }
 
-async function getCVEById(id){
-    const response = await axios.get(
+async function getRecentCVEs(hours = 24, limit = 5) {
+  return fetchCVEs({
+    resultsPerPage: limit,
+    pubStartDate: dayjs().subtract(hours, "hour").toISOString(),
+    pubEndDate: dayjs().toISOString(),
+  });
+}
+
+async function getCriticalCVEs(days = 7, limit = 5) {
+  return fetchCVEs({
+    resultsPerPage: limit,
+    pubStartDate: dayjs().subtract(days, "day").toISOString(),
+    pubEndDate: dayjs().toISOString(),
+    cvssV3Severity: "CRITICAL",
+  });
+}
+
+async function getCVEById(id) {
+  const response = await axios.get(
     "https://services.nvd.nist.gov/rest/json/cves/2.0",
     {
-        timeout:10000,
-        headers:{
-            apiKey:process.env.NVD_API_KEY
-        },
-        params:{
-            cveId:id
-        }
+      timeout: 10000,
+      headers: {
+        apiKey: process.env.NVD_API_KEY,
+      },
+      params: {
+        cveId: id,
+      },
     }
   );
-  if(!response.ok){
-      return null;
-  }
-  const v=response.data.vulnerabilities[0];
+  const v = response.data?.vulnerabilities?.[0];
   if (!v) {
     return null;
   }
@@ -75,8 +94,8 @@ async function getCVEById(id){
     score: cvss.score,
     severity: cvss.severity,
     description:
-      v.cve.descriptions.find((d) => d.lang === "en")?.value ||
+      v.cve.descriptions?.find((d) => d.lang === "en")?.value ||
       "No description",
   };
 }
-module.exports={getlatestCVEs, getCVEById};
+module.exports = { getlatestCVEs, getRecentCVEs, getCriticalCVEs, getCVEById };
