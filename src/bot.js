@@ -10,11 +10,16 @@ const bot = new TelegramBot(token, {
   },
 });
 
+const { startDailyScheduler } = require("./services/scheduler");
+
 require("./commands/start")(bot);
 require("./commands/today")(bot);
 require("./commands/explain")(bot);
+require("./commands/subscribe")(bot);
+require("./commands/critical")(bot);
 // require("./commands/quiz")(bot);
-// require("./commands/critical")(bot);
+
+startDailyScheduler(bot);
 
 bot.on("polling_error", (error) => {
   console.error("Telegram polling error:", error.message);
