@@ -38,6 +38,7 @@ require("./commands/today")(bot);
 require("./commands/explain")(bot);
 require("./commands/subscribe")(bot);
 require("./commands/critical")(bot);
+require("./commands/help")(bot);
 // require("./commands/quiz")(bot);
 
 const schedulerTask = startDailyScheduler(bot);
