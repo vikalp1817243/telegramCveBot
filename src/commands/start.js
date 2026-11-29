@@ -17,6 +17,8 @@ module.exports = (bot) => {
 				"/explain CVE-YYYY-NNNN - Explain a specific CVE",
 				"/subscribe - Enable daily 7:00 AM IST reminders",
 				"/unsubscribe - Stop daily reminders",
+				"/watch - Enable 30-min live CVE alerts (cve.now)",
+				"/unwatch - Pause live CVE alerts",
 				"/help - To check out more the commands"
 			].join("\n")
 		);
