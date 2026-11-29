@@ -33,16 +33,19 @@ const bot = new TelegramBot(token, {
 });
 
 const { startDailyScheduler } = require("./services/scheduler");
+const { startLiveWatcher } = require("./services/watcher");
 
 require("./commands/start")(bot);
 require("./commands/today")(bot);
 require("./commands/explain")(bot);
 require("./commands/subscribe")(bot);
 require("./commands/critical")(bot);
+require("./commands/watch")(bot);
 require("./commands/help")(bot);
 // require("./commands/quiz")(bot);
 
 const schedulerTask = startDailyScheduler(bot);
+const watcherTask = startLiveWatcher(bot);
 
 bot.on("polling_error", (error) => {
   logger.error({err: error}, "Telegram polling error:");
@@ -53,6 +56,9 @@ async function shutdown(signal) {
   try {
     if (schedulerTask && typeof schedulerTask.stop === "function") {
       schedulerTask.stop();
+    }
+    if (watcherTask && typeof watcherTask.stop === "function") {
+      watcherTask.stop();
     }
     await bot.stopPolling();
   } catch (err) {
