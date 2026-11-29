@@ -37,7 +37,7 @@ Install the dependencies:
 npm install
 ```
 
-Create `src/.env` with the following values:
+Create `.env` in the project root with the following values:
 
 ```env
 TELEGRAM_BOT_TOKEN=your_telegram_bot_token
@@ -61,32 +61,48 @@ Run it with automatic restart during development:
 npx nodemon src/bot.js
 ```
 
+Run it in production with PM2 (auto-restart & crash recovery):
+
+```bash
+npm install -g pm2
+pm2 start ecosystem.config.js
+pm2 save
+pm2 startup
+```
+
 When successful, the process prints `Bot is running` and begins polling Telegram for updates.
 
 ## Telegram Commands
 
 | Command | Description |
 | --- | --- |
-| `/start` | Displays the welcome message |
+| `/start` | Displays the welcome message and subscribes to daily updates |
 | `/today` | Fetches CVEs published today from the NVD |
+| `/critical` | Fetches recent critical CVEs (last 7 days) |
 | `/explain CVE-YYYY-NNNN` | Generates an educational explanation for a CVE |
+| `/subscribe` | Enables daily CVE digest reminders |
+| `/unsubscribe` | Stops daily CVE digest reminders |
 
-The `/today` results include inline buttons for explanation, mitigation, and the corresponding NVD page.
+The `/today` and `/critical` results include inline buttons for explanation, mitigation, and the corresponding NVD page.
 
 ## Project Structure
 
 ```text
+ecosystem.config.js     PM2 process manager configuration
 src/
-  bot.js                  Application entry point and Telegram polling
+  bot.js                  Application entry point, env validation, polling, graceful shutdown
   commands/
     start.js              /start command
     today.js              Current-day CVE retrieval and summaries
+    critical.js           Recent critical CVEs command
     explain.js            Explanation and mitigation handlers
+    subscribe.js          /subscribe and /unsubscribe commands
     quiz.js               Optional quiz command, currently disabled
-    critical.js           Optional critical-CVE command, currently disabled
   services/
     gemini.js             Gemini content generation
     nvd.js                NVD API requests and CVSS extraction
+    scheduler.js          Daily CVE digest cron scheduler
+    storage.js            Local JSON store for subscribers and sent CVE IDs
     telegram.js           Telegram-related service helpers
   utils/
     format.js             Telegram HTML escaping and severity icons
@@ -103,7 +119,7 @@ src/
 
 ### The bot does not start
 
-Check that `src/.env` exists and contains `TELEGRAM_BOT_TOKEN`. Also make sure another bot process is not already polling with the same token.
+Check that `.env` exists in the project root and contains `TELEGRAM_BOT_TOKEN`, `NVD_API_KEY`, and `GEMINI_API_KEY` (the bot validates all three on startup). Also make sure another bot process is not already polling with the same token.
 
 ### NVD requests fail
 
