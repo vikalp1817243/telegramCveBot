@@ -5,21 +5,24 @@ const logger = require("../utils/logger");
 const DATA_DIR = path.join(__dirname, "../../data");
 const STORE_PATH = path.join(DATA_DIR, "store.json");
 const MAX_SENT_HISTORY = 200;
+const MAX_WATCHER_HISTORY = 100;
 
 function readStore() {
   try {
     if (!fs.existsSync(STORE_PATH)) {
-      return { subscribers: [], sentCveIds: [] };
+      return { subscribers: [], sentCveIds: [], watchers: [], watcherSentIds: [] };
     }
     const raw = fs.readFileSync(STORE_PATH, "utf8");
     const parsed = JSON.parse(raw);
     return {
       subscribers: Array.isArray(parsed.subscribers) ? parsed.subscribers : [],
       sentCveIds: Array.isArray(parsed.sentCveIds) ? parsed.sentCveIds : [],
+      watchers: Array.isArray(parsed.watchers) ? parsed.watchers : [],
+      watcherSentIds: Array.isArray(parsed.watcherSentIds) ? parsed.watcherSentIds : [],
     };
   } catch (err) {
     logger.error({ err }, "Failed to read store");
-    return { subscribers: [], sentCveIds: [] };
+    return { subscribers: [], sentCveIds: [], watchers: [], watcherSentIds: [] };
   }
 }
 
@@ -73,10 +76,52 @@ function markCvesSent(cveIds) {
   writeStore(store);
 }
 
+function getWatchers() {
+  return readStore().watchers;
+}
+
+function addWatcher(chatId) {
+  const store = readStore();
+  if (store.watchers.includes(chatId)) {
+    return false;
+  }
+  store.watchers.push(chatId);
+  writeStore(store);
+  return true;
+}
+
+function removeWatcher(chatId) {
+  const store = readStore();
+  const next = store.watchers.filter((id) => id !== chatId);
+  if (next.length === store.watchers.length) {
+    return false;
+  }
+  store.watchers = next;
+  writeStore(store);
+  return true;
+}
+
+function getWatcherSentIds() {
+  return new Set(readStore().watcherSentIds);
+}
+
+function markWatcherCvesSent(cveIds) {
+  if (!cveIds || cveIds.length === 0) return;
+  const store = readStore();
+  const merged = [...new Set([...store.watcherSentIds, ...cveIds])];
+  store.watcherSentIds = merged.slice(-MAX_WATCHER_HISTORY);
+  writeStore(store);
+}
+
 module.exports = {
   getSubscribers,
   addSubscriber,
   removeSubscriber,
   getSentCveIds,
   markCvesSent,
+  getWatchers,
+  addWatcher,
+  removeWatcher,
+  getWatcherSentIds,
+  markWatcherCvesSent,
 };
