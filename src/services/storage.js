@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const logger = require("../utils/logger");
 
 const DATA_DIR = path.join(__dirname, "../../data");
 const STORE_PATH = path.join(DATA_DIR, "store.json");
@@ -17,7 +18,7 @@ function readStore() {
       sentCveIds: Array.isArray(parsed.sentCveIds) ? parsed.sentCveIds : [],
     };
   } catch (err) {
-    console.error("Failed to read store:", err.message);
+    logger.error({ err }, "Failed to read store");
     return { subscribers: [], sentCveIds: [] };
   }
 }

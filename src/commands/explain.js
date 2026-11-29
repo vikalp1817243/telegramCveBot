@@ -1,6 +1,7 @@
 
 const { generateExplanation } = require("../services/gemini");
 const { getCVEById} = require("../services/nvd");
+const logger = require("../utils/logger");
 
 module.exports = (bot) => {
     const explainCVE = async (chatId, cveId) => {
@@ -87,7 +88,7 @@ module.exports = (bot) => {
                 parse_mode: "HTML",
             });
         } catch (error) {
-            console.error("Explanation error:", error.message);
+            logger.error({ err: error, chatId, cveId }, "Explanation error");
             await bot.sendMessage(
                 chatId,
                 "I couldn't generate the explanation right now. Please try again in a moment."
@@ -166,7 +167,7 @@ module.exports = (bot) => {
                 parse_mode: "HTML",
             });
         } catch (error) {
-            console.error("Mitigation error:", error.message);
+            logger.error({ err: error, chatId, cveId }, "Mitigation error");
             await bot.sendMessage(
                 chatId,
                 "I couldn't generate the mitigation guidance right now. Please try again in a moment."

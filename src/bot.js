@@ -1,10 +1,11 @@
 require("dotenv").config({ path: require("path").join(__dirname, "../.env") });
+const logger = require("./utils/logger");
 
 function validateEnv() {
   const required = ["TELEGRAM_BOT_TOKEN", "NVD_API_KEY", "GEMINI_API_KEY"];
   const missing = required.filter((key) => !process.env[key]);
   if (missing.length > 0) {
-    console.error(`Missing required environment variables: ${missing.join(", ")}`);
+    logger.error({missing}, `Missing required environment variables`);
     process.exit(1);
   }
 }
@@ -12,11 +13,11 @@ function validateEnv() {
 validateEnv();
 
 process.on("unhandledRejection", (reason) => {
-  console.error("Unhandled Rejection:", reason);
+  logger.error({err: reason}, "Unhandled Rejection");
 });
 
 process.on("uncaughtException", (err) => {
-  console.error("Uncaught Exception:", err);
+  logger.fatal({err}, "Uncaught Exception");
   process.exit(1);
 });
 
@@ -44,18 +45,18 @@ require("./commands/help")(bot);
 const schedulerTask = startDailyScheduler(bot);
 
 bot.on("polling_error", (error) => {
-  console.error("Telegram polling error:", error.message);
+  logger.error({err: error}, "Telegram polling error:");
 });
 
 async function shutdown(signal) {
-  console.log(`Received ${signal}, shutting down gracefully...`);
+  logger.info({signal}, "Shutting down gracefully...");
   try {
     if (schedulerTask && typeof schedulerTask.stop === "function") {
       schedulerTask.stop();
     }
     await bot.stopPolling();
   } catch (err) {
-    console.error("Error during shutdown:", err.message);
+    logger.error({err}, "Error during shutdown");
   } finally {
     process.exit(0);
   }
@@ -64,7 +65,7 @@ async function shutdown(signal) {
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
-console.log("Bot is running");
+logger.info("Bot is running");
 
 
 

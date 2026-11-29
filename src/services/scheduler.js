@@ -1,5 +1,6 @@
 const cron = require("node-cron");
 const dayjs = require("dayjs");
+const logger = require("../utils/logger");
 const { getRecentCVEs } = require("./nvd");
 const { sendCVECard } = require("./telegram");
 const {
@@ -19,7 +20,7 @@ const DEFAULT_TIMEZONE = "Asia/Kolkata";
 async function runDailyDigest(bot) {
   const subscribers = getSubscribers();
   if (subscribers.length === 0) {
-    console.log("Daily digest skipped: no subscribers.");
+    logger.info("Daily digest skipped: no subscribers.");
     return;
   }
 
@@ -27,7 +28,7 @@ async function runDailyDigest(bot) {
   try {
     cves = await getRecentCVEs(24, 5);
   } catch (err) {
-    console.error("Daily digest NVD fetch error:", err.message);
+    logger.error({ err }, "Daily digest NVD fetch error");
     return;
   }
 
@@ -35,7 +36,7 @@ async function runDailyDigest(bot) {
   const freshCves = cves.filter((cve) => !sentIds.has(cve.id));
 
   if (freshCves.length === 0) {
-    console.log("Daily digest: no new CVEs to send.");
+    logger.info("Daily digest: no new CVEs to send.");
     return;
   }
 
@@ -49,7 +50,7 @@ async function runDailyDigest(bot) {
       }
     } catch (err) {
       const status = err.response?.statusCode;
-      console.error(`Daily digest send error for ${chatId}:`, err.message);
+      logger.error({ err, chatId }, "Daily digest send error");
       // Remove subscriber if they blocked the bot or chat no longer exists
       if (status === 403 || status === 400) {
         removeSubscriber(chatId);
@@ -58,8 +59,9 @@ async function runDailyDigest(bot) {
   }
 
   markCvesSent(freshCves.map((c) => c.id));
-  console.log(
-    `Daily digest sent ${freshCves.length} CVE(s) to ${subscribers.length} subscriber(s).`
+  logger.info(
+    { cveCount: freshCves.length, subscriberCount: subscribers.length },
+    "Daily digest sent"
   );
 }
 
@@ -71,7 +73,7 @@ function startDailyScheduler(bot) {
   const timezone = process.env.TIMEZONE || DEFAULT_TIMEZONE;
 
   if (!cron.validate(schedule)) {
-    console.error(`Invalid DAILY_CRON expression "${schedule}", falling back to ${DEFAULT_CRON}`);
+    logger.warn({ schedule, fallback: DEFAULT_CRON }, "Invalid DAILY_CRON expression, falling back to default");
   }
 
   const activeSchedule = cron.validate(schedule) ? schedule : DEFAULT_CRON;
@@ -83,7 +85,7 @@ function startDailyScheduler(bot) {
     { timezone }
   );
 
-  console.log(`Daily CVE scheduler active (${activeSchedule}, ${timezone})`);
+  logger.info({ schedule: activeSchedule, timezone }, "Daily CVE scheduler active");
   return task;
 }
 

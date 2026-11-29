@@ -1,6 +1,7 @@
 
 const { getlatestCVEs } = require("../services/nvd");
 const { sendCVECard } = require("../services/telegram");
+const logger = require("../utils/logger");
 
 module.exports = (bot) => {
     bot.onText(/^\/today$/i, async (msg) => {
@@ -16,7 +17,7 @@ module.exports = (bot) => {
                 await sendCVECard(bot, chatId, cve);
             }
         } catch (err) {
-            console.error("CVE request error:", err.message);
+            logger.error({ err, chatId }, "CVE request error");
             await bot.sendMessage(chatId, "Couldn't fetch CVEs right now.");
         }
     });
