@@ -1,5 +1,5 @@
 const dayjs = require("dayjs");
-const { escapeHTML, getSeverityIcon } = require("../utils/format");
+const { escapeHTML, getSeverityIcon, formatCVSSVector } = require("../utils/format");
 
 /**
  * Sends a formatted CVE summary card with Explain, Mitigation, and NVD buttons.
@@ -57,8 +57,8 @@ async function sendWatcherCVECard(bot, chatId, cve) {
   const icon = getSeverityIcon(severity);
 
   const primaryCvss = Array.isArray(cve.cvss) && cve.cvss[0] ? cve.cvss[0] : null;
-  const vectorLine = primaryCvss?.vector
-    ? `<code>${escapeHTML(primaryCvss.vector)}</code>`
+  const vectorBlock = primaryCvss?.vector
+    ? `<b>Vector (${escapeHTML(primaryCvss.version || "CVSS")}):</b>\n<pre>${formatCVSSVector(primaryCvss.vector)}</pre>`
     : null;
 
   let affectedText = "Not specified";
@@ -103,7 +103,7 @@ async function sendWatcherCVECard(bot, chatId, cve) {
     cve.title && cve.title !== rawDesc ? `<i>${escapeHTML(cve.title)}</i>` : null,
     "",
     `<b>Severity:</b> ${escapeHTML(String(severity))} | <b>CVSS:</b> ${escapeHTML(String(score))}`,
-    vectorLine ? `<b>Vector:</b> ${vectorLine}` : null,
+    vectorBlock,
     `<b>Affected:</b> ${escapeHTML(affectedText)}`,
     weaknesses ? `<b>Weakness:</b> ${escapeHTML(weaknesses)}` : null,
     `<b>Signals:</b> ${escapeHTML(signals.join(" | "))}`,
@@ -134,12 +134,6 @@ async function sendWatcherCVECard(bot, chatId, cve) {
             callback_data: `mitigation:${cve.id}`,
           },
         ],
-        [
-          {
-            text: "🔗 NVD",
-            url: `https://nvd.nist.gov/vuln/detail/${cve.id}`,
-          },
-        ],
       ],
     },
   });
@@ -150,23 +144,33 @@ async function sendWatcherCVECard(bot, chatId, cve) {
  */
 async function sendLongMessage(bot, chatId, text, opts = {}) {
   const MAX = 4096;
-  if (text.length <= MAX) {
-    return bot.sendMessage(chatId, text, opts);
-  }
-
   const chunks = [];
-  let remaining = text;
-  while (remaining.length > MAX) {
-    let splitAt = remaining.lastIndexOf("\n\n", MAX);
-    if (splitAt < 1) splitAt = remaining.lastIndexOf("\n", MAX);
-    if (splitAt < 1) splitAt = MAX;
-    chunks.push(remaining.slice(0, splitAt));
-    remaining = remaining.slice(splitAt).trimStart();
+
+  if (text.length <= MAX) {
+    chunks.push(text);
+  } else {
+    let remaining = text;
+    while (remaining.length > MAX) {
+      let splitAt = remaining.lastIndexOf("\n\n", MAX);
+      if (splitAt < 1) splitAt = remaining.lastIndexOf("\n", MAX);
+      if (splitAt < 1) splitAt = MAX;
+      chunks.push(remaining.slice(0, splitAt));
+      remaining = remaining.slice(splitAt).trimStart();
+    }
+    if (remaining) chunks.push(remaining);
   }
-  if (remaining) chunks.push(remaining);
 
   for (const chunk of chunks) {
-    await bot.sendMessage(chatId, chunk, opts);
+    try {
+      await bot.sendMessage(chatId, chunk, opts);
+    } catch (err) {
+      if (opts.parse_mode && err.response?.statusCode === 400) {
+        const { parse_mode, ...plainOpts } = opts;
+        await bot.sendMessage(chatId, chunk, plainOpts);
+      } else {
+        throw err;
+      }
+    }
   }
 }
 

@@ -1,18 +1,35 @@
 
 const { generateExplanation } = require("../services/gemini");
-const { getCVEById} = require("../services/nvd");
+const { getCVEById } = require("../services/nvd");
+const { getCveNowDetails } = require("../services/cvenow");
 const { sendLongMessage } = require("../services/telegram");
+const { escapeHTML } = require("../utils/format");
 const logger = require("../utils/logger");
+
+async function fetchCVEWithFallback(cveId) {
+    const nvdCve = await getCVEById(cveId);
+    if (nvdCve) return nvdCve;
+
+    const cveNow = await getCveNowDetails(cveId);
+    if (!cveNow) return null;
+
+    return {
+        id: cveNow.id,
+        score: cveNow.score ?? "N/A",
+        severity: cveNow.severity ?? "N/A",
+        description: cveNow.description || cveNow.title || "No description",
+    };
+}
 
 module.exports = (bot) => {
     const explainCVE = async (chatId, cveId) => {
         try {
-            const cve = await getCVEById(cveId);
+            await bot.sendChatAction(chatId, "typing");
+            const cve = await fetchCVEWithFallback(cveId);
             if (!cve) {
                 await bot.sendMessage(chatId, `Could not find information for ${cveId}.`);
                 return;
             }
-            await bot.sendChatAction(chatId, "typing");
             const prompt = `
                 You are a cybersecurity educator explaining vulnerabilities to a junior cybersecurity student.
 
@@ -85,9 +102,12 @@ module.exports = (bot) => {
                 Keep the response concise enough to read comfortably in Telegram.
             `;
             const explanation = await generateExplanation(prompt);
-            await sendLongMessage(bot, chatId, explanation, {
-                parse_mode: "HTML",
-            });
+            await sendLongMessage(
+                bot,
+                chatId,
+                `<b>📖 ${escapeHTML(cve.id)} — Explanation</b>\n\n${explanation}`,
+                { parse_mode: "HTML" }
+            );
         } catch (error) {
             logger.error({ err: error, chatId, cveId }, "Explanation error");
             await bot.sendMessage(
@@ -98,8 +118,8 @@ module.exports = (bot) => {
     };
     const generateMitigation = async (chatId, cveId) => {
         try {
-            const cve = await getCVEById(cveId);
             await bot.sendChatAction(chatId, "typing");
+            const cve = await fetchCVEWithFallback(cveId);
             if (!cve) {
                 await bot.sendMessage(chatId, `Could not find information for ${cveId}.`);
                 return;
@@ -164,9 +184,12 @@ module.exports = (bot) => {
                 Keep the response concise enough to read comfortably in Telegram.
             `;
             const mitigation = await generateExplanation(prompt);
-            await sendLongMessage(bot, chatId, mitigation, {
-                parse_mode: "HTML",
-            });
+            await sendLongMessage(
+                bot,
+                chatId,
+                `<b>🛡 ${escapeHTML(cve.id)} — Mitigation</b>\n\n${mitigation}`,
+                { parse_mode: "HTML" }
+            );
         } catch (error) {
             logger.error({ err: error, chatId, cveId }, "Mitigation error");
             await bot.sendMessage(
