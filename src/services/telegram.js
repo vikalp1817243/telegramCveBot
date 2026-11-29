@@ -1,3 +1,4 @@
+const dayjs = require("dayjs");
 const { escapeHTML, getSeverityIcon } = require("../utils/format");
 
 /**
@@ -47,4 +48,101 @@ async function sendCVECard(bot, chatId, cve) {
   });
 }
 
-module.exports = { sendCVECard };
+/**
+ * Sends a detailed live-watcher CVE card using cve.now data (no AI call).
+ */
+async function sendWatcherCVECard(bot, chatId, cve) {
+  const severity = cve.severity ?? "N/A";
+  const score = cve.score ?? "N/A";
+  const icon = getSeverityIcon(severity);
+
+  const primaryCvss = Array.isArray(cve.cvss) && cve.cvss[0] ? cve.cvss[0] : null;
+  const vectorLine = primaryCvss?.vector
+    ? `<code>${escapeHTML(primaryCvss.vector)}</code>`
+    : null;
+
+  let affectedText = "Not specified";
+  if (Array.isArray(cve.affected) && cve.affected.length > 0) {
+    affectedText = cve.affected
+      .slice(0, 3)
+      .map((a) => {
+        const name = [a.vendor, a.product].filter(Boolean).join(" / ");
+        const vers = Array.isArray(a.versions)
+          ? a.versions.map((v) => v.version).filter(Boolean).slice(0, 3).join(", ")
+          : "";
+        return vers ? `${name} (${vers})` : name;
+      })
+      .filter(Boolean)
+      .join("; ");
+  } else if (cve.vendor || cve.product) {
+    affectedText = [cve.vendor, cve.product].filter(Boolean).join(" / ");
+  }
+
+  const weaknesses = Array.isArray(cve.weaknesses) && cve.weaknesses.length > 0
+    ? cve.weaknesses
+        .slice(0, 3)
+        .map((w) => (w.description ? `${w.id} (${w.description})` : w.id))
+        .join(", ")
+    : null;
+
+  const signals = [
+    `KEV: ${cve.kev ? "🚨 Yes" : "No"}`,
+    `Exploit: ${cve.exploit ? "⚠️ Public" : "No"}`,
+  ];
+  if (cve.epss !== null && cve.epss !== undefined) {
+    signals.push(`EPSS: ${(Number(cve.epss) * 100).toFixed(2)}%`);
+  }
+
+  const published = cve.published
+    ? dayjs(cve.published).format("YYYY-MM-DD HH:mm [UTC]")
+    : "N/A";
+
+  const rawDesc = cve.description || cve.title || "No description available.";
+  const headerLines = [
+    `<b>${icon} ${escapeHTML(cve.id)}</b>`,
+    cve.title && cve.title !== rawDesc ? `<i>${escapeHTML(cve.title)}</i>` : null,
+    "",
+    `<b>Severity:</b> ${escapeHTML(String(severity))} | <b>CVSS:</b> ${escapeHTML(String(score))}`,
+    vectorLine ? `<b>Vector:</b> ${vectorLine}` : null,
+    `<b>Affected:</b> ${escapeHTML(affectedText)}`,
+    weaknesses ? `<b>Weakness:</b> ${escapeHTML(weaknesses)}` : null,
+    `<b>Signals:</b> ${escapeHTML(signals.join(" | "))}`,
+    `<b>Published:</b> ${escapeHTML(published)}`,
+    "",
+  ].filter((line) => line !== null);
+
+  const header = headerLines.join("\n");
+  const maxDescLen = Math.max(200, 3900 - header.length);
+  const description =
+    rawDesc.length > maxDescLen
+      ? `${rawDesc.substring(0, maxDescLen)}...`
+      : rawDesc;
+
+  const text = `${header}\n${escapeHTML(description)}`;
+
+  await bot.sendMessage(chatId, text, {
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          {
+            text: "📖 Explain",
+            callback_data: `explain:${cve.id}`,
+          },
+          {
+            text: "🛡 Mitigation",
+            callback_data: `mitigation:${cve.id}`,
+          },
+        ],
+        [
+          {
+            text: "🔗 NVD",
+            url: `https://nvd.nist.gov/vuln/detail/${cve.id}`,
+          },
+        ],
+      ],
+    },
+  });
+}
+
+module.exports = { sendCVECard, sendWatcherCVECard };
