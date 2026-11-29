@@ -1,6 +1,7 @@
 
 const { generateExplanation } = require("../services/gemini");
 const { getCVEById} = require("../services/nvd");
+const { sendLongMessage } = require("../services/telegram");
 const logger = require("../utils/logger");
 
 module.exports = (bot) => {
@@ -84,7 +85,7 @@ module.exports = (bot) => {
                 Keep the response concise enough to read comfortably in Telegram.
             `;
             const explanation = await generateExplanation(prompt);
-            await bot.sendMessage(chatId, explanation, {
+            await sendLongMessage(bot, chatId, explanation, {
                 parse_mode: "HTML",
             });
         } catch (error) {
@@ -163,7 +164,7 @@ module.exports = (bot) => {
                 Keep the response concise enough to read comfortably in Telegram.
             `;
             const mitigation = await generateExplanation(prompt);
-            await bot.sendMessage(chatId, mitigation, {
+            await sendLongMessage(bot, chatId, mitigation, {
                 parse_mode: "HTML",
             });
         } catch (error) {

@@ -145,4 +145,29 @@ async function sendWatcherCVECard(bot, chatId, cve) {
   });
 }
 
-module.exports = { sendCVECard, sendWatcherCVECard };
+/**
+ * Sends a message, splitting on paragraph/line boundaries if it exceeds Telegram's 4096-char limit.
+ */
+async function sendLongMessage(bot, chatId, text, opts = {}) {
+  const MAX = 4096;
+  if (text.length <= MAX) {
+    return bot.sendMessage(chatId, text, opts);
+  }
+
+  const chunks = [];
+  let remaining = text;
+  while (remaining.length > MAX) {
+    let splitAt = remaining.lastIndexOf("\n\n", MAX);
+    if (splitAt < 1) splitAt = remaining.lastIndexOf("\n", MAX);
+    if (splitAt < 1) splitAt = MAX;
+    chunks.push(remaining.slice(0, splitAt));
+    remaining = remaining.slice(splitAt).trimStart();
+  }
+  if (remaining) chunks.push(remaining);
+
+  for (const chunk of chunks) {
+    await bot.sendMessage(chatId, chunk, opts);
+  }
+}
+
+module.exports = { sendCVECard, sendWatcherCVECard, sendLongMessage };
