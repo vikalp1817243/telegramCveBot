@@ -1,7 +1,7 @@
-const cron = require("node-cron");
 const logger = require("../utils/logger");
+const { startCronJob } = require("../utils/cron");
 const { getLatestFromCveNow, getCveNowDetails } = require("./cvenow");
-const { sendWatcherCVECard } = require("./telegram");
+const { sendWatcherCVECard, isPermanentChatError } = require("./telegram");
 const {
   getWatchers,
   removeWatcher,
@@ -11,7 +11,6 @@ const {
 } = require("./storage");
 
 const DEFAULT_WATCH_CRON = "*/30 * * * *";
-const DEFAULT_TIMEZONE = "Asia/Kolkata";
 
 /**
  * Fetches top 5 CVEs from cve.now, filters out duplicates against the seen set,
@@ -47,25 +46,31 @@ async function runLiveWatcher(bot) {
     })
   );
 
+  archiveCVEs(detailedCves);
+
+  const deliveredIds = new Set();
   for (const chatId of watchers) {
-    try {
-      for (const cve of detailedCves) {
+    for (const cve of detailedCves) {
+      try {
         await sendWatcherCVECard(bot, chatId, cve);
-      }
-    } catch (err) {
-      const status = err.response?.statusCode;
-      logger.error({ err, chatId }, "Live watcher send error");
-      if (status === 403 || status === 400) {
-        removeWatcher(chatId);
+        deliveredIds.add(cve.id);
+      } catch (err) {
+        logger.error({ err, chatId, cveId: cve.id }, "Live watcher send error");
+        if (isPermanentChatError(err)) {
+          removeWatcher(chatId);
+          break;
+        }
       }
     }
   }
 
-  markWatcherCvesSent(uniqueNew.map((c) => c.id));
-  archiveCVEs(detailedCves);
+  if (deliveredIds.size > 0) {
+    markWatcherCvesSent(Array.from(deliveredIds));
+  }
+
   logger.info(
-    { newCount: uniqueNew.length, watcherCount: watchers.length },
-    "Live watcher sent unique CVEs"
+    { newCount: uniqueNew.length, deliveredCount: deliveredIds.size, watcherCount: watchers.length },
+    "Live watcher completed"
   );
 }
 
@@ -73,27 +78,12 @@ async function runLiveWatcher(bot) {
  * Starts the 30-minute live CVE watcher cron job.
  */
 function startLiveWatcher(bot) {
-  const schedule = process.env.WATCH_CRON || DEFAULT_WATCH_CRON;
-  const timezone = process.env.TIMEZONE || DEFAULT_TIMEZONE;
-
-  const activeSchedule = cron.validate(schedule) ? schedule : DEFAULT_WATCH_CRON;
-  if (activeSchedule !== schedule) {
-    logger.warn(
-      { schedule, fallback: DEFAULT_WATCH_CRON },
-      "Invalid WATCH_CRON expression, falling back to default"
-    );
-  }
-
-  const task = cron.schedule(
-    activeSchedule,
-    () => {
-      runLiveWatcher(bot);
-    },
-    { timezone }
-  );
-
-  logger.info({ schedule: activeSchedule, timezone }, "Live CVE watcher active");
-  return task;
+  return startCronJob({
+    envVar: "WATCH_CRON",
+    defaultCron: DEFAULT_WATCH_CRON,
+    label: "Live CVE watcher",
+    onTick: () => runLiveWatcher(bot),
+  });
 }
 
 module.exports = { startLiveWatcher, runLiveWatcher };

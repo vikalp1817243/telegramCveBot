@@ -1,19 +1,17 @@
-const cron = require("node-cron");
 const dayjs = require("dayjs");
 const logger = require("../utils/logger");
-const { getRecentCVEs } = require("./nvd");
+const { sanitizeTelegramHTML } = require("../utils/format");
+const { startCronJob } = require("../utils/cron");
+const { getCombinedRecentCVEs } = require("./cveLookup");
 const { generateDailyBriefing } = require("./gemini");
-const { sendLongMessage } = require("./telegram");
+const { sendLongMessage, broadcastToChats } = require("./telegram");
 const {
   getSubscribers,
   removeSubscriber,
   pruneCloudStore,
-  archiveCVEs,
-  getRecentArchivedCVEs,
 } = require("./storage");
 
 const DEFAULT_CRON = "0 7 * * *";
-const DEFAULT_TIMEZONE = "Asia/Kolkata";
 
 /**
  * Generates and sends a single AI Morning Threat Briefing for the last 24h
@@ -28,28 +26,15 @@ async function runDailyDigest(bot) {
     return;
   }
 
-  let nvdCves = [];
-  try {
-    nvdCves = await getRecentCVEs(24, 10);
-    archiveCVEs(nvdCves);
-  } catch (err) {
-    logger.warn({ err }, "Daily briefing NVD fetch failed, using local archive fallback");
-  }
+  const combined = await getCombinedRecentCVEs({
+    hours: 24,
+    nvdLimit: 10,
+    archiveLimit: 10,
+    maxTotal: 15,
+    archiveFetched: true,
+    logContext: "Daily briefing",
+  });
 
-  const archived = getRecentArchivedCVEs(10);
-  const byId = new Map();
-  for (const cve of [...archived, ...nvdCves]) {
-    if (cve?.id) {
-      byId.set(cve.id, {
-        id: cve.id,
-        severity: cve.severity ?? "N/A",
-        score: cve.score ?? "N/A",
-        description: cve.description || cve.title || "No description",
-      });
-    }
-  }
-
-  const combined = Array.from(byId.values()).slice(-15);
   if (combined.length === 0) {
     logger.info("Daily briefing skipped: no recent CVEs available.");
     return;
@@ -63,22 +48,18 @@ async function runDailyDigest(bot) {
     return;
   }
 
-  const message = `<b>☀️ Daily CVE Briefing — ${dayjs().format("YYYY-MM-DD")}</b>\n\n${briefing}`;
+  const safeBriefing = sanitizeTelegramHTML(briefing);
+  const message = `<b>☀️ Daily CVE Briefing — ${dayjs().format("YYYY-MM-DD")}</b>\n\n${safeBriefing}`;
 
-  for (const chatId of subscribers) {
-    try {
-      await sendLongMessage(bot, chatId, message, { parse_mode: "HTML" });
-    } catch (err) {
-      const status = err.response?.statusCode;
-      logger.error({ err, chatId }, "Daily briefing send error");
-      if (status === 403 || status === 400) {
-        removeSubscriber(chatId);
-      }
-    }
-  }
+  const delivered = await broadcastToChats(
+    subscribers,
+    (chatId) => sendLongMessage(bot, chatId, message, { parse_mode: "HTML" }),
+    removeSubscriber,
+    "Daily briefing"
+  );
 
   logger.info(
-    { cveCount: combined.length, subscriberCount: subscribers.length },
+    { cveCount: combined.length, subscriberCount: subscribers.length, delivered },
     "Daily AI briefing sent"
   );
 }
@@ -87,24 +68,12 @@ async function runDailyDigest(bot) {
  * Starts the daily cron job (defaults to 7:00 AM IST).
  */
 function startDailyScheduler(bot) {
-  const schedule = process.env.DAILY_CRON || DEFAULT_CRON;
-  const timezone = process.env.TIMEZONE || DEFAULT_TIMEZONE;
-
-  if (!cron.validate(schedule)) {
-    logger.warn({ schedule, fallback: DEFAULT_CRON }, "Invalid DAILY_CRON expression, falling back to default");
-  }
-
-  const activeSchedule = cron.validate(schedule) ? schedule : DEFAULT_CRON;
-  const task = cron.schedule(
-    activeSchedule,
-    () => {
-      runDailyDigest(bot);
-    },
-    { timezone }
-  );
-
-  logger.info({ schedule: activeSchedule, timezone }, "Daily CVE scheduler active");
-  return task;
+  return startCronJob({
+    envVar: "DAILY_CRON",
+    defaultCron: DEFAULT_CRON,
+    label: "Daily CVE scheduler",
+    onTick: () => runDailyDigest(bot),
+  });
 }
 
 module.exports = { startDailyScheduler, runDailyDigest };
