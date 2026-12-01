@@ -15,10 +15,17 @@ module.exports = (bot) => {
 				"/today - Fetch CVEs published today",
 				"/critical - Fetch recent critical CVEs",
 				"/explain CVE-YYYY-NNNN - Explain a specific CVE",
-				"/subscribe - Enable daily 7:00 AM IST reminders",
+				"/quiz CVE-YYYY-NNNN - Take a quiz on a CVE",
+				"/ask <question> - Ask anything about recent CVEs",
+				"/search <keyword> - Search CVEs with AI summary",
+				"/trends - Weekly AI threat trend report",
+				"/subscribe - Enable daily 7:00 AM IST AI briefing",
 				"/unsubscribe - Stop daily reminders",
 				"/watch - Enable 30-min live CVE alerts (cve.now)",
 				"/unwatch - Pause live CVE alerts",
+				"/backup - Create a data backup (cloud/local)",
+				"/export - Download local CVE archive",
+				"/stats - View storage statistics",
 				"/help - To check out more the commands"
 			].join("\n")
 		);

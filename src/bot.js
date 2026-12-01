@@ -21,6 +21,7 @@ process.on("uncaughtException", (err) => {
   process.exit(1);
 });
 
+const http = require("http");
 const TelegramBot = require("node-telegram-bot-api");
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -41,11 +42,30 @@ require("./commands/explain")(bot);
 require("./commands/subscribe")(bot);
 require("./commands/critical")(bot);
 require("./commands/watch")(bot);
+require("./commands/backup")(bot);
+require("./commands/ask")(bot);
+require("./commands/search")(bot);
+require("./commands/trends")(bot);
+require("./commands/quiz")(bot);
 require("./commands/help")(bot);
-// require("./commands/quiz")(bot);
 
 const schedulerTask = startDailyScheduler(bot);
 const watcherTask = startLiveWatcher(bot);
+
+const healthPort = Number(process.env.HEALTH_PORT) || 3000;
+const healthServer = http.createServer((req, res) => {
+  res.writeHead(200, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      status: "ok",
+      uptime: Math.floor(process.uptime()),
+      memoryRss: process.memoryUsage().rss,
+    })
+  );
+});
+healthServer.listen(healthPort, () => {
+  logger.info({ port: healthPort }, "Health check server listening");
+});
 
 bot.on("polling_error", (error) => {
   logger.error({err: error}, "Telegram polling error:");
@@ -60,6 +80,7 @@ async function shutdown(signal) {
     if (watcherTask && typeof watcherTask.stop === "function") {
       watcherTask.stop();
     }
+    healthServer.close();
     await bot.stopPolling();
   } catch (err) {
     logger.error({err}, "Error during shutdown");
