@@ -261,6 +261,15 @@ describe("logger secret redaction", () => {
           url: "https://api.telegram.org/bot123456:SECRET_TG_TOKEN/getUpdates",
           headers: { apiKey: "SECRET_NVD_KEY_999", "x-goog-api-key": "SECRET_GEMINI_KEY_888" }
         };
+        err.request = {
+          path: "/bot123456:SECRET_TG_TOKEN/getUpdates",
+          href: "https://api.telegram.org/bot123456:SECRET_TG_TOKEN/getUpdates",
+          uri: {
+            pathname: "/bot123456:SECRET_TG_TOKEN/getUpdates",
+            path: "/bot123456:SECRET_TG_TOKEN/getUpdates",
+            href: "https://api.telegram.org/bot123456:SECRET_TG_TOKEN/getUpdates"
+          }
+        };
         logger.error({ err }, "test log");
         `,
       ],

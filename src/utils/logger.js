@@ -22,6 +22,22 @@ function sanitizeAxiosConfig(config) {
   };
 }
 
+function sanitizeRequest(req) {
+  if (!req || typeof req !== "object") return req;
+  const next = { ...req };
+  if (next.path) next.path = redactSecrets(next.path);
+  if (next.href) next.href = redactSecrets(next.href);
+  if (next.uri && typeof next.uri === "object") {
+    next.uri = {
+      ...next.uri,
+      path: redactSecrets(next.uri.path),
+      pathname: redactSecrets(next.uri.pathname),
+      href: redactSecrets(next.uri.href),
+    };
+  }
+  return next;
+}
+
 function sanitizeError(err) {
   if (typeof err === "string") return redactSecrets(err);
   if (!err || typeof err !== "object") return err;
@@ -34,10 +50,14 @@ function sanitizeError(err) {
   if (serialized.config) {
     serialized.config = sanitizeAxiosConfig(serialized.config);
   }
+  if (serialized.request) {
+    serialized.request = sanitizeRequest(serialized.request);
+  }
   if (serialized.response && typeof serialized.response === "object") {
     serialized.response = {
       ...serialized.response,
       config: sanitizeAxiosConfig(serialized.response.config),
+      request: sanitizeRequest(serialized.response.request),
     };
   }
   return serialized;
