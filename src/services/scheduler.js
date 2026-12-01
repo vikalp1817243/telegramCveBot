@@ -2,66 +2,84 @@ const cron = require("node-cron");
 const dayjs = require("dayjs");
 const logger = require("../utils/logger");
 const { getRecentCVEs } = require("./nvd");
-const { sendCVECard } = require("./telegram");
+const { generateDailyBriefing } = require("./gemini");
+const { sendLongMessage } = require("./telegram");
 const {
   getSubscribers,
   removeSubscriber,
-  getSentCveIds,
-  markCvesSent,
+  pruneCloudStore,
+  archiveCVEs,
+  getRecentArchivedCVEs,
 } = require("./storage");
 
 const DEFAULT_CRON = "0 7 * * *";
 const DEFAULT_TIMEZONE = "Asia/Kolkata";
 
 /**
- * Fetches recent CVEs (last 24h), filters out previously sent ones,
- * and delivers cards to all subscribed chats.
+ * Generates and sends a single AI Morning Threat Briefing for the last 24h
+ * (combining NVD recent CVEs and locally archived CVEs) to all subscribers.
  */
 async function runDailyDigest(bot) {
+  pruneCloudStore();
+
   const subscribers = getSubscribers();
   if (subscribers.length === 0) {
-    logger.info("Daily digest skipped: no subscribers.");
+    logger.info("Daily briefing skipped: no subscribers.");
     return;
   }
 
-  let cves;
+  let nvdCves = [];
   try {
-    cves = await getRecentCVEs(24, 5);
+    nvdCves = await getRecentCVEs(24, 10);
+    archiveCVEs(nvdCves);
   } catch (err) {
-    logger.error({ err }, "Daily digest NVD fetch error");
+    logger.warn({ err }, "Daily briefing NVD fetch failed, using local archive fallback");
+  }
+
+  const archived = getRecentArchivedCVEs(10);
+  const byId = new Map();
+  for (const cve of [...archived, ...nvdCves]) {
+    if (cve?.id) {
+      byId.set(cve.id, {
+        id: cve.id,
+        severity: cve.severity ?? "N/A",
+        score: cve.score ?? "N/A",
+        description: cve.description || cve.title || "No description",
+      });
+    }
+  }
+
+  const combined = Array.from(byId.values()).slice(-15);
+  if (combined.length === 0) {
+    logger.info("Daily briefing skipped: no recent CVEs available.");
     return;
   }
 
-  const sentIds = getSentCveIds();
-  const freshCves = cves.filter((cve) => !sentIds.has(cve.id));
-
-  if (freshCves.length === 0) {
-    logger.info("Daily digest: no new CVEs to send.");
+  let briefing;
+  try {
+    briefing = await generateDailyBriefing(combined);
+  } catch (err) {
+    logger.error({ err }, "Daily briefing AI generation failed");
     return;
   }
 
-  const header = `<b>☀️ Daily CVE Digest (${dayjs().format("YYYY-MM-DD")})</b>`;
+  const message = `<b>☀️ Daily CVE Briefing — ${dayjs().format("YYYY-MM-DD")}</b>\n\n${briefing}`;
 
   for (const chatId of subscribers) {
     try {
-      await bot.sendMessage(chatId, header, { parse_mode: "HTML" });
-      for (const cve of freshCves) {
-        await sendCVECard(bot, chatId, cve);
-      }
+      await sendLongMessage(bot, chatId, message, { parse_mode: "HTML" });
     } catch (err) {
       const status = err.response?.statusCode;
-      logger.error({ err, chatId }, "Daily digest send error");
-      // Remove subscriber if they blocked the bot or chat no longer exists
+      logger.error({ err, chatId }, "Daily briefing send error");
       if (status === 403 || status === 400) {
         removeSubscriber(chatId);
       }
     }
   }
 
-  markCvesSent(freshCves.map((c) => c.id));
   logger.info(
-    { cveCount: freshCves.length, subscriberCount: subscribers.length },
-    "Daily digest sent"
+    { cveCount: combined.length, subscriberCount: subscribers.length },
+    "Daily AI briefing sent"
   );
 }
 

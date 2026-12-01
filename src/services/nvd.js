@@ -112,4 +112,20 @@ async function getCVEById(id) {
   const results = await fetchCVEsCached(`cve:${id}`, () => ({ cveId: id }));
   return results[0] || null;
 }
-module.exports = { getlatestCVEs, getRecentCVEs, getCriticalCVEs, getCVEById };
+
+async function searchCVEs(keyword, limit = 10) {
+  return fetchCVEsCached(`search:${keyword.toLowerCase()}:${limit}`, () => ({
+    resultsPerPage: limit,
+    keywordSearch: keyword,
+  }));
+}
+
+module.exports = {
+  getCVSS,
+  mapCVEItem,
+  getlatestCVEs,
+  getRecentCVEs,
+  getCriticalCVEs,
+  getCVEById,
+  searchCVEs,
+};
