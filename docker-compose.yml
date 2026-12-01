@@ -1,0 +1,9 @@
+services:
+  cvebot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "${HEALTH_PORT:-3000}:3000"
