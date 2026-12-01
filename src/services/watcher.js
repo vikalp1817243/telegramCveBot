@@ -7,6 +7,7 @@ const {
   removeWatcher,
   getWatcherSentIds,
   markWatcherCvesSent,
+  archiveCVEs,
 } = require("./storage");
 
 const DEFAULT_WATCH_CRON = "*/30 * * * *";
@@ -61,6 +62,7 @@ async function runLiveWatcher(bot) {
   }
 
   markWatcherCvesSent(uniqueNew.map((c) => c.id));
+  archiveCVEs(detailedCves);
   logger.info(
     { newCount: uniqueNew.length, watcherCount: watchers.length },
     "Live watcher sent unique CVEs"
