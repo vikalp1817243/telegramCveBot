@@ -14,10 +14,14 @@ async function sendCVECard(bot, chatId, cve) {
       ? `${cve.description.substring(0, 200)}...`
       : cve.description;
 
+  const severityLabel = cve.aiEstimate
+    ? `${escapeHTML(String(severity))} (🤖 AI estimate: <b>${escapeHTML(cve.aiEstimate.estimated_severity)}</b> — ${escapeHTML(cve.aiEstimate.reasoning)})`
+    : escapeHTML(String(severity));
+
   const text = [
     `<b>${icon} ${escapeHTML(cve.id)}</b>`,
     "",
-    `<b>Severity:</b> ${escapeHTML(String(severity))}`,
+    `<b>Severity:</b> ${severityLabel}`,
     `<b>CVSS:</b> ${escapeHTML(String(score))}`,
     "",
     escapeHTML(description),

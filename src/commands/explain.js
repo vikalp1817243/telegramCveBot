@@ -1,31 +1,16 @@
 
 const { generateExplanation } = require("../services/gemini");
-const { getCVEById } = require("../services/nvd");
-const { getCveNowDetails } = require("../services/cvenow");
+const { getCVEByIdWithFallback } = require("../services/cveLookup");
 const { sendLongMessage } = require("../services/telegram");
+const { archiveCVEs, archiveExplanation } = require("../services/storage");
 const { escapeHTML } = require("../utils/format");
 const logger = require("../utils/logger");
-
-async function fetchCVEWithFallback(cveId) {
-    const nvdCve = await getCVEById(cveId);
-    if (nvdCve) return nvdCve;
-
-    const cveNow = await getCveNowDetails(cveId);
-    if (!cveNow) return null;
-
-    return {
-        id: cveNow.id,
-        score: cveNow.score ?? "N/A",
-        severity: cveNow.severity ?? "N/A",
-        description: cveNow.description || cveNow.title || "No description",
-    };
-}
 
 module.exports = (bot) => {
     const explainCVE = async (chatId, cveId) => {
         try {
             await bot.sendChatAction(chatId, "typing");
-            const cve = await fetchCVEWithFallback(cveId);
+            const cve = await getCVEByIdWithFallback(cveId);
             if (!cve) {
                 await bot.sendMessage(chatId, `Could not find information for ${cveId}.`);
                 return;
@@ -76,9 +61,8 @@ module.exports = (bot) => {
                 Do not invent a patch or fixed version.
                 You may mention general defensive practices separately when appropriate.
 
-                6. Key takeaway for a junior pentester
-                Give one or two practical lessons about what to look for when assessing similar vulnerabilities.
-                Do not provide a working exploit.
+                6. Red & Blue Team takeaway
+                Give one practical Red Team lesson (what to look for when assessing similar vulnerabilities, without providing a working exploit) and one Blue Team lesson (what to detect, monitor, or harden).
 
                 FORMATTING:
 
@@ -102,11 +86,30 @@ module.exports = (bot) => {
                 Keep the response concise enough to read comfortably in Telegram.
             `;
             const explanation = await generateExplanation(prompt);
+            archiveCVEs([cve]);
+            archiveExplanation(cve.id, "explain", explanation);
             await sendLongMessage(
                 bot,
                 chatId,
                 `<b>📖 ${escapeHTML(cve.id)} — Explanation</b>\n\n${explanation}`,
                 { parse_mode: "HTML" }
+            );
+            await bot.sendMessage(
+                chatId,
+                `Ready to test your understanding of <b>${escapeHTML(cve.id)}</b>?`,
+                {
+                    parse_mode: "HTML",
+                    reply_markup: {
+                        inline_keyboard: [
+                            [
+                                {
+                                    text: `🎯 Take Quiz (${cve.id})`,
+                                    callback_data: `quiz:${cve.id}`,
+                                },
+                            ],
+                        ],
+                    },
+                }
             );
         } catch (error) {
             logger.error({ err: error, chatId, cveId }, "Explanation error");
@@ -119,7 +122,7 @@ module.exports = (bot) => {
     const generateMitigation = async (chatId, cveId) => {
         try {
             await bot.sendChatAction(chatId, "typing");
-            const cve = await fetchCVEWithFallback(cveId);
+            const cve = await getCVEByIdWithFallback(cveId);
             if (!cve) {
                 await bot.sendMessage(chatId, `Could not find information for ${cveId}.`);
                 return;
@@ -158,9 +161,8 @@ module.exports = (bot) => {
                 Do not invent a patch or fixed version.
                 You may mention general defensive practices separately when appropriate.
 
-                2. Key takeaway for a junior pentester
-                Give one or two practical lessons about what to look for when assessing similar vulnerabilities.
-                Do not provide a working exploit.
+                2. Red & Blue Team takeaway
+                Give one practical Red Team lesson (what to look for when assessing similar vulnerabilities, without providing a working exploit) and one Blue Team lesson (what to detect, monitor, or harden).
 
                 FORMATTING:
 
@@ -184,6 +186,8 @@ module.exports = (bot) => {
                 Keep the response concise enough to read comfortably in Telegram.
             `;
             const mitigation = await generateExplanation(prompt);
+            archiveCVEs([cve]);
+            archiveExplanation(cve.id, "mitigation", mitigation);
             await sendLongMessage(
                 bot,
                 chatId,
@@ -203,20 +207,19 @@ module.exports = (bot) => {
             return;
         }
         const chatId = query.message.chat.id;
-        const data = query.data;
-        const [action, cveId] = data.split(":");
+        const [action, cveId] = query.data.split(":");
+        if (action !== "explain" && action !== "mitigation") {
+            return;
+        }
 
         await bot.answerCallbackQuery(query.id, {
             text: action === "explain"
-            ? "Generating explanation..."
-            : action === "mitigation"
-            ? "Generating mitigation..."
-            : "Processing..."
+                ? "Generating explanation..."
+                : "Generating mitigation..."
         });
         if (action === "explain") {
             await explainCVE(chatId, cveId);
-        }
-        else if (action === "mitigation") {
+        } else {
             await generateMitigation(chatId, cveId);
         }
     });
