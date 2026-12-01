@@ -11,6 +11,10 @@ const BACKUP_DIR = path.join(DATA_DIR, "backups");
 const RETENTION_DAYS = 7;
 const MAX_SENT_HISTORY = 200;
 const MAX_WATCHER_HISTORY = 100;
+const MAX_ARCHIVED_CVES = 500;
+const MAX_ARCHIVED_EXPLANATIONS = 300;
+const MAX_ARCHIVED_QUIZZES = 300;
+const ALLOWED_BACKUP_SOURCES = new Set(["all", "cloud", "local"]);
 
 function ensureDataDir(dir = DATA_DIR) {
   if (!fs.existsSync(dir)) {
@@ -22,16 +26,46 @@ function readJson(filePath, fallback) {
   try {
     if (!fs.existsSync(filePath)) return fallback();
     const raw = fs.readFileSync(filePath, "utf8");
+    if (!raw.trim()) return fallback();
     return JSON.parse(raw);
   } catch (err) {
     logger.error({ err, filePath }, "Failed to read JSON file");
+    try {
+      if (fs.existsSync(filePath)) {
+        fs.copyFileSync(filePath, `${filePath}.corrupt.${Date.now()}`);
+      }
+    } catch (copyErr) {
+      logger.warn({ err: copyErr, filePath }, "Failed to preserve corrupt JSON file");
+    }
     return fallback();
   }
 }
 
-function writeJson(filePath, data) {
+function writeJson(filePath, data, { pretty = true } = {}) {
   ensureDataDir(path.dirname(filePath));
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const payload = pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data);
+  try {
+    fs.writeFileSync(tmpPath, payload, "utf8");
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch (_) {
+      // ignore cleanup error
+    }
+    throw err;
+  }
+}
+
+function isPlainObject(val) {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+
+function pruneObjectEntries(obj, maxEntries) {
+  const entries = Object.entries(obj);
+  if (entries.length <= maxEntries) return obj;
+  return Object.fromEntries(entries.slice(-maxEntries));
 }
 
 function emptyStore() {
@@ -40,35 +74,35 @@ function emptyStore() {
 
 function readStore() {
   const parsed = readJson(STORE_PATH, emptyStore);
+  const safe = isPlainObject(parsed) ? parsed : {};
   return {
-    subscribers: Array.isArray(parsed.subscribers) ? parsed.subscribers : [],
-    sentCveIds: Array.isArray(parsed.sentCveIds) ? parsed.sentCveIds : [],
-    watchers: Array.isArray(parsed.watchers) ? parsed.watchers : [],
-    watcherSentIds: Array.isArray(parsed.watcherSentIds) ? parsed.watcherSentIds : [],
+    subscribers: Array.isArray(safe.subscribers) ? safe.subscribers : [],
+    sentCveIds: Array.isArray(safe.sentCveIds) ? safe.sentCveIds : [],
+    watchers: Array.isArray(safe.watchers) ? safe.watchers : [],
+    watcherSentIds: Array.isArray(safe.watcherSentIds) ? safe.watcherSentIds : [],
   };
 }
 
 function writeStore(store) {
-  writeJson(STORE_PATH, store);
+  writeJson(STORE_PATH, store, { pretty: true });
 }
 
 function emptyArchive() {
-  return { cves: {}, explanations: {} };
+  return { cves: {}, explanations: {}, quizzes: {} };
 }
 
 function readArchive() {
   const parsed = readJson(ARCHIVE_PATH, emptyArchive);
+  const safe = isPlainObject(parsed) ? parsed : {};
   return {
-    cves: parsed.cves && typeof parsed.cves === "object" ? parsed.cves : {},
-    explanations:
-      parsed.explanations && typeof parsed.explanations === "object"
-        ? parsed.explanations
-        : {},
+    cves: isPlainObject(safe.cves) ? safe.cves : {},
+    explanations: isPlainObject(safe.explanations) ? safe.explanations : {},
+    quizzes: isPlainObject(safe.quizzes) ? safe.quizzes : {},
   };
 }
 
 function writeArchive(archive) {
-  writeJson(ARCHIVE_PATH, archive);
+  writeJson(ARCHIVE_PATH, archive, { pretty: false });
 }
 
 function extractId(entry) {
@@ -192,41 +226,45 @@ function archiveCVEs(cves) {
       archivedAt,
     };
   }
+  archive.cves = pruneObjectEntries(archive.cves, MAX_ARCHIVED_CVES);
   writeArchive(archive);
 }
 
 function archiveExplanation(cveId, type, text) {
   if (!cveId || !type || !text) return;
   const archive = readArchive();
-  if (!archive.explanations[cveId]) {
+  if (!isPlainObject(archive.explanations[cveId])) {
     archive.explanations[cveId] = {};
   }
   archive.explanations[cveId][type] = {
     text,
     generatedAt: new Date().toISOString(),
   };
+  archive.explanations = pruneObjectEntries(archive.explanations, MAX_ARCHIVED_EXPLANATIONS);
   writeArchive(archive);
 }
 
 function getRecentArchivedCVEs(limit = 20) {
+  if (!Number.isFinite(limit) || limit <= 0) return [];
   const archive = readArchive();
-  return Object.values(archive.cves).slice(-limit);
+  return Object.values(archive.cves).slice(-Math.floor(limit));
 }
 
 function archiveQuiz(cveId, quiz) {
   if (!cveId || !quiz) return;
   const archive = readArchive();
-  if (!archive.quizzes || typeof archive.quizzes !== "object") {
-    archive.quizzes = {};
-  }
   archive.quizzes[cveId] = {
     ...quiz,
     generatedAt: new Date().toISOString(),
   };
+  archive.quizzes = pruneObjectEntries(archive.quizzes, MAX_ARCHIVED_QUIZZES);
   writeArchive(archive);
 }
 
 function createBackup(source = "all") {
+  if (!ALLOWED_BACKUP_SOURCES.has(source)) {
+    throw new Error(`Invalid backup source: ${source}`);
+  }
   ensureDataDir(BACKUP_DIR);
   const timestamp = dayjs().format("YYYY-MM-DD_HH-mm-ss");
   const backupPath = path.join(BACKUP_DIR, `backup_${source}_${timestamp}.json`);
@@ -241,7 +279,7 @@ function createBackup(source = "all") {
     data.localArchive = readArchive();
   }
 
-  writeJson(backupPath, data);
+  writeJson(backupPath, data, { pretty: true });
   return backupPath;
 }
 

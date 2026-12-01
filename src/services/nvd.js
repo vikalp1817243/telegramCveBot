@@ -4,6 +4,8 @@ const logger = require("../utils/logger");
 
 const NVD_API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 const cache = new Map();
 
 function isRetryableError(err) {
@@ -13,7 +15,7 @@ function isRetryableError(err) {
 }
 
 function getCVSS(cve) {
-  const metrics = cve.metrics;
+  const metrics = cve?.metrics;
 
   const metric =
     metrics?.cvssMetricV40?.[0] ||
@@ -21,7 +23,7 @@ function getCVSS(cve) {
     metrics?.cvssMetricV30?.[0] ||
     metrics?.cvssMetricV2?.[0];
 
-  return{
+  return {
     score: metric?.cvssData?.baseScore ?? "N/A",
     severity:
       metric?.cvssData?.baseSeverity ??
@@ -31,27 +33,47 @@ function getCVSS(cve) {
 }
 
 function mapCVEItem(v) {
-  const { score, severity } = getCVSS(v.cve);
+  const cve = v?.cve;
+  const { score, severity } = getCVSS(cve);
+  const descriptions = Array.isArray(cve?.descriptions) ? cve.descriptions : [];
+  const enDesc = descriptions.find((d) => d?.lang === "en" && d?.value)?.value;
+  const anyDesc = descriptions.find((d) => d?.value)?.value;
+
   return {
-    id: v.cve.id,
+    id: cve?.id ?? "Unknown",
     score,
     severity,
-    description:
-      v.cve.descriptions?.find((d) => d.lang === "en")?.value ||
-      "No description",
+    description: enDesc || anyDesc || "No description",
   };
+}
+
+function pruneCache(now = Date.now()) {
+  for (const [key, entry] of cache.entries()) {
+    if (now - entry.ts >= CACHE_TTL_MS) {
+      cache.delete(key);
+    }
+  }
+  while (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
 }
 
 async function fetchCVEs(params) {
   const response = await axios.get(NVD_API_URL, {
     timeout: 10000,
+    maxContentLength: MAX_RESPONSE_BYTES,
+    maxBodyLength: MAX_RESPONSE_BYTES,
     headers: {
       apiKey: process.env.NVD_API_KEY,
     },
     params,
   });
-  const vulnerabilities = response.data?.vulnerabilities || [];
-  return vulnerabilities.map(mapCVEItem);
+  const vulnerabilities = Array.isArray(response.data?.vulnerabilities)
+    ? response.data.vulnerabilities
+    : [];
+  return vulnerabilities.filter((v) => v?.cve?.id).map(mapCVEItem);
 }
 
 async function fetchCVEsWithRetry(params, retries = 3) {
@@ -73,12 +95,15 @@ async function fetchCVEsWithRetry(params, retries = 3) {
 }
 
 async function fetchCVEsCached(cacheKey, getParams) {
+  const now = Date.now();
   const cached = cache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+  if (cached && now - cached.ts < CACHE_TTL_MS) {
     logger.debug({ cacheKey }, "Serving NVD response from cache");
     return cached.data;
   }
   const data = await fetchCVEsWithRetry(getParams());
+  if (cache.has(cacheKey)) cache.delete(cacheKey);
+  pruneCache(Date.now());
   cache.set(cacheKey, { data, ts: Date.now() });
   return data;
 }
@@ -114,9 +139,11 @@ async function getCVEById(id) {
 }
 
 async function searchCVEs(keyword, limit = 10) {
-  return fetchCVEsCached(`search:${keyword.toLowerCase()}:${limit}`, () => ({
+  const safeKeyword = String(keyword || "").trim();
+  if (!safeKeyword) return [];
+  return fetchCVEsCached(`search:${safeKeyword.toLowerCase()}:${limit}`, () => ({
     resultsPerPage: limit,
-    keywordSearch: keyword,
+    keywordSearch: safeKeyword,
   }));
 }
 
