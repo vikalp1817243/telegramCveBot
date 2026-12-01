@@ -1,67 +1,75 @@
 # CVE Bot
 
-CVE Bot is a Telegram bot that retrieves recently published vulnerabilities from the NVD and uses Gemini to explain them for junior cybersecurity learners.
+CVE Bot is a personal, production-ready Telegram bot that monitors newly disclosed vulnerabilities from **NVD** and **cve.now**, archives them locally, and uses **Google Gemini** for educational explanations, threat briefings, natural-language Q&A, and interactive quizzes.
 
 ## Features
 
-- Welcome message through `/start`
-- Lists up to five CVEs published today through `/today`
-- Shows CVE ID, severity, CVSS score, and a shortened description
-- Provides inline buttons for:
-  - CVE explanation
-  - Mitigation guidance
-  - NVD vulnerability details
-- Supports direct explanations with `/explain <CVE-ID>`
-- Uses Telegram-compatible HTML formatting for generated responses
-- Falls back to a lighter Gemini model if the primary model request fails
+- **Dual CVE Sources**:
+  - **NVD API** (`/today`, `/critical`, `/search`) with exponential-backoff retry and 5-minute in-memory caching
+  - **cve.now API** (`/watch`) 30-minute live watcher with deduplication, full CVSS vector tables, CISA KEV, Exploit, and EPSS signals (no AI calls on watcher alerts)
+- **AI-Powered Learning & Threat Intel**:
+  - `/explain CVE-YYYY-NNNN` & inline **Explain** / **Mitigation** buttons (with NVD → `cve.now` fallback and automatic message splitting for >4,096 chars)
+  - `/quiz CVE-YYYY-NNNN` (plus a **Take Quiz** button after every explanation) using native Telegram quiz polls
+  - `/ask <question>` natural-language Q&A over recent and archived CVEs
+  - `/trends` weekly AI threat trend report
+  - `/search <keyword>` NVD search with AI relevance summary
+  - **Daily 7:00 AM AI Morning Briefing** (`/subscribe`) summarizing the last 24h
+  - AI severity estimation for unscored (`N/A`) NVD CVEs in `/today`
+- **Hybrid Data Layer**:
+  - Rolling 7-day deduplication store (`data/store.json`) auto-pruned daily
+  - Persistent local knowledge archive (`data/archive.json`) for all fetched CVEs, explanations, and quizzes
+  - `/backup`, `/export`, and `/stats` commands
+- **Production-Ready**:
+  - Fail-fast env validation, global error handlers, graceful `SIGINT`/`SIGTERM` shutdown
+  - Structured JSON logging via `pino`
+  - HTTP health check endpoint (`GET /health` on port `3000`)
+  - PM2 (`ecosystem.config.js`) and Docker (`Dockerfile` + `docker-compose.yml`) support
 
 ## Requirements
 
-- Node.js 18 or newer
-- A Telegram bot token
-- An NVD API key
-- A Google Gemini API key
+- **Node.js 22+** (see `.nvmrc`)
+- A Telegram bot token (`TELEGRAM_BOT_TOKEN`)
+- An NVD API key (`NVD_API_KEY`)
+- A Google Gemini API key (`GEMINI_API_KEY`)
 
 ## Installation
-
-Clone the repository and enter its directory:
 
 ```bash
 git clone <repository-url> cveBOT
 cd cveBOT
-```
-
-Install the dependencies:
-
-```bash
 npm install
 ```
 
-Create `.env` in the project root with the following values:
+Create `.env` in the project root:
 
 ```env
 TELEGRAM_BOT_TOKEN=your_telegram_bot_token
 NVD_API_KEY=your_nvd_api_key
 GEMINI_API_KEY=your_gemini_api_key
+
+# Optional overrides
+# GEMINI_MODEL=gemini-3.8-flash
+# GEMINI_FALLBACK_MODEL=gemini-3.1-flash-lite
+# DAILY_CRON=0 7 * * *
+# WATCH_CRON=*/30 * * * *
+# TIMEZONE=Asia/Kolkata
+# HEALTH_PORT=3000
+# LOG_LEVEL=info
 ```
 
-The `.env` file is ignored by Git. Do not commit API keys or bot tokens.
+The `.env` file and `data/` directory are ignored by Git. Do not commit API keys or bot tokens.
 
 ## Running the Bot
 
-Start the bot normally:
+### Local / Development
 
 ```bash
-npm start
+npm start      # run normally
+npm run dev    # auto-restart with nodemon
+npm test       # run unit tests (node --test)
 ```
 
-Run it with automatic restart during development:
-
-```bash
-npx nodemon src/bot.js
-```
-
-Run it in production with PM2 (auto-restart & crash recovery):
+### Production with PM2
 
 ```bash
 npm install -g pm2
@@ -70,68 +78,69 @@ pm2 save
 pm2 startup
 ```
 
-When successful, the process prints `Bot is running` and begins polling Telegram for updates.
+### Production with Docker
+
+```bash
+docker compose up -d --build
+```
+
+When running, the bot logs `"Bot is running"` via `pino` and serves health checks on `http://localhost:3000`.
 
 ## Telegram Commands
 
 | Command | Description |
 | --- | --- |
-| `/start` | Displays the welcome message and subscribes to daily updates |
-| `/today` | Fetches CVEs published today from the NVD |
-| `/critical` | Fetches recent critical CVEs (last 7 days) |
-| `/explain CVE-YYYY-NNNN` | Generates an educational explanation for a CVE |
-| `/subscribe` | Enables daily CVE digest reminders |
-| `/unsubscribe` | Stops daily CVE digest reminders |
-
-The `/today` and `/critical` results include inline buttons for explanation, mitigation, and the corresponding NVD page.
+| `/start` | Welcome message, command list, and daily briefing opt-in |
+| `/today` | Fetch CVEs published today from NVD (with AI severity estimate if unscored) |
+| `/critical` | Fetch critical CVEs from NVD (last 7 days) |
+| `/explain CVE-YYYY-NNNN` | Generate an educational explanation (with Explain/Mitigation/Quiz flow) |
+| `/quiz CVE-YYYY-NNNN` | Generate a 3-question interactive Telegram quiz for a CVE |
+| `/ask <question>` | Ask natural-language questions about recent or archived CVEs |
+| `/search <keyword>` | Search NVD CVEs with an AI relevance summary |
+| `/trends` | Generate a weekly AI threat trend report |
+| `/watch` / `/unwatch` | Enable or pause 30-minute `cve.now` live CVE alerts |
+| `/subscribe` / `/unsubscribe` | Enable or stop the 7:00 AM daily AI morning briefing |
+| `/backup [cloud\|local]` | Create a timestamped JSON backup in `data/backups/` |
+| `/export` | Download `data/archive.json` as a Telegram file |
+| `/stats` | View archived CVEs, saved explanations, cloud IDs, and backup count |
+| `/help` | List available commands |
 
 ## Project Structure
 
 ```text
-ecosystem.config.js     PM2 process manager configuration
+Dockerfile                Container image definition (node:22-alpine)
+docker-compose.yml        Docker Compose service with persistent ./data volume
+ecosystem.config.js       PM2 process manager configuration
 src/
-  bot.js                  Application entry point, env validation, polling, graceful shutdown
+  bot.js                  Entry point, env validation, health server, graceful shutdown
   commands/
+    ask.js                /ask natural-language Q&A
+    backup.js             /backup, /export, and /stats commands
+    critical.js           /critical command
+    explain.js            /explain and Explain/Mitigation button handlers
+    help.js               /help command
+    quiz.js               /quiz command and post-explanation quiz handler
+    search.js             /search command
     start.js              /start command
-    today.js              Current-day CVE retrieval and summaries
-    critical.js           Recent critical CVEs command
-    explain.js            Explanation and mitigation handlers
     subscribe.js          /subscribe and /unsubscribe commands
-    quiz.js               Optional quiz command, currently disabled
+    today.js              /today command
+    trends.js             /trends weekly report
+    watch.js              /watch and /unwatch commands
   services/
-    gemini.js             Gemini content generation
-    nvd.js                NVD API requests and CVSS extraction
-    scheduler.js          Daily CVE digest cron scheduler
-    storage.js            Local JSON store for subscribers and sent CVE IDs
-    telegram.js           Telegram-related service helpers
+    cveLookup.js          NVD-first lookup with cve.now fallback
+    cvenow.js             cve.now API client
+    gemini.js             Gemini client with multi-model fallback and JSON parsing
+    nvd.js                NVD API client with retry and 5-minute cache
+    scheduler.js          Daily 7:00 AM AI morning briefing cron job
+    storage.js            Hybrid store (7-day rolling cloud + local archive + backups)
+    telegram.js           CVE cards, CVSS table cards, and 4096-char message splitter
+    watcher.js            30-minute cve.now live watcher cron job
   utils/
-    format.js             Telegram HTML escaping and severity icons
+    format.js             HTML escaping, severity icons, and CVSS vector table formatter
+    logger.js             Shared Pino structured logger
+tests/
+  bot.test.js             Unit tests (node --test)
 ```
-
-## Data Sources and AI Behavior
-
-- CVE metadata comes from the NVD CVE API.
-- Explanations and mitigation guidance are generated with Gemini using the NVD description as the primary source.
-- The prompts instruct Gemini not to invent vulnerability details or provide working exploits.
-- Generated messages are sent as Telegram HTML, using only supported formatting tags.
-
-## Troubleshooting
-
-### The bot does not start
-
-Check that `.env` exists in the project root and contains `TELEGRAM_BOT_TOKEN`, `NVD_API_KEY`, and `GEMINI_API_KEY` (the bot validates all three on startup). Also make sure another bot process is not already polling with the same token.
-
-### NVD requests fail
-
-Check `NVD_API_KEY`, network access, and the NVD API rate limit. The `/today` command requests CVEs published between the start of the current day and the current time.
-
-### Gemini requests fail
-
-Check `GEMINI_API_KEY` and the model availability for your account. The Gemini service attempts a fallback model after a primary request fails.
-
-### Telegram reports an HTML parsing error
-
-Telegram supports only a limited set of HTML tags. Keep generated output limited to `<b>`, `<i>`, `<code>`, and `<pre>`, and escape user or API-provided text before inserting it into an HTML message.
 
 ## Safety
 
